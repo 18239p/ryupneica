@@ -1,0 +1,47 @@
+services:
+  gitea-inner:
+    image: gitea/gitea:1.20.0
+    container_name: gitea-inner
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - GITEA__server__ROOT_URL=http://gitea-inner:3000/
+    volumes:
+      - ./gitea:/data
+    networks:
+      - factory-net
+
+  registry:
+    image: registry:2
+    container_name: registry
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./registry:/var/lib/registry
+    networks:
+      - factory-net
+
+  dependency-track:
+    image: dependencytrack/bundled
+    container_name: dependency-track
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Uses internal H2 database by default
+      - ALPINE_DATABASE_MODE=internal
+    volumes:
+      - dependency-track:/data
+    networks:
+      - factory-net
+
+networks:
+  factory-net:
+    driver: bridge
+
+volumes:
+  dependency-track:
