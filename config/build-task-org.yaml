@@ -1,0 +1,83 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: build-and-sbom
+  namespace: default
+spec:
+  params:
+    - name: IMAGE
+      type: string
+      description: "Full image name including registry"
+    - name: REPO_URL
+      type: string
+      description: "Git repository URL"
+    - name: COMMIT_SHA
+      type: string
+      description: "Commit to build"
+    - name: DT_API_KEY
+      type: string
+      description: "Dependency-Track API key"
+
+  workspaces:
+    - name: source
+
+  steps:
+    # -------------------------
+    # 1. Clone the repository
+    # -------------------------
+    - name: git-clone
+      image: alpine/git
+      script: |
+        #!/bin/sh
+        set -e
+        git clone "$(params.REPO_URL)" /workspace/source
+        cd /workspace/source
+        git checkout "$(params.COMMIT_SHA)"
+
+    # -------------------------
+    # 2. Build container image with Kaniko
+    #    (Kaniko images DO NOT have /bin/sh, so we use command/args)
+    # -------------------------
+    - name: build-image
+      image: gcr.io/kaniko-project/executor:latest
+      securityContext:
+        sysctls:
+          - name: net.ipv6.conf.all.disable_ipv6
+            value: "1"
+      env:
+        - name: DOCKER_CONFIG
+          value: /tekton/home/.docker
+      command:
+        - /kaniko/executor
+      args:
+        - "--context=/workspace/source"
+        - "--dockerfile=/workspace/source/Dockerfile"
+        - "--destination=$(params.IMAGE)"
+        - "--insecure"
+        - "--skip-tls-verify"
+
+    # -------------------------
+    # 3. Generate CycloneDX SBOM with Trivy
+    # -------------------------
+    - name: trivy-sbom
+      image: ghcr.io/aquasecurity/trivy:latest
+      script: |
+        #!/bin/sh
+        set -e
+        trivy image --format cyclonedx --output /workspace/source/sbom.json "$(params.IMAGE)"
+
+    # -------------------------
+    # 4. Upload SBOM to Dependency-Track
+    # -------------------------
+    - name: upload-sbom
+      image: curlimages/curl
+      script: |
+        #!/bin/sh
+        set -e
+        echo "Uploading SBOM to Dependency-Track..."
+        curl -X PUT \
+          -H "X-Api-Key: $(params.DT_API_KEY)" \
+          -H "Content-Type: application/json" \
+          --data-binary @/workspace/source/sbom.json \
+          http://dependency-track:8080/api/v1/bom
+        echo "Upload complete."

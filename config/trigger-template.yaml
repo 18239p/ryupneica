@@ -1,0 +1,26 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: juice-shop-template
+spec:
+  params:
+    - name: git-repo-url
+    - name: git-branch
+    - name: commit-sha
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: juice-shop-run-
+      spec:
+        pipelineRef:
+          name: build-pipeline
+        params:
+          - name: REPO_URL
+            value: $(tt.params.git-repo-url)
+          - name: BRANCH
+            value: $(tt.params.git-branch)
+          - name: COMMIT_SHA
+            value: $(tt.params.commit-sha)
+          - name: DT_API_KEY
+            value: "<replace with DT key>"

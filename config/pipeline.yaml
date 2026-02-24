@@ -1,0 +1,34 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: build-pipeline
+  namespace: default
+spec:
+  params:
+    - name: IMAGE
+    - name: REPO_URL
+    - name: COMMIT_SHA
+    - name: DT_API_KEY
+    - name: DT_URL
+
+  workspaces:
+    - name: shared-workspace
+
+  tasks:
+    - name: build-and-sbom
+      taskRef:
+        name: build-and-sbom
+      params:
+        - name: IMAGE
+          value: $(params.IMAGE)
+        - name: REPO_URL
+          value: $(params.REPO_URL)
+        - name: COMMIT_SHA
+          value: $(params.COMMIT_SHA)
+        - name: DT_API_KEY
+          value: $(params.DT_API_KEY)
+        - name: DT_URL
+          value: $(params.DT_URL)
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace

@@ -1,0 +1,97 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: build-and-sbom
+spec:
+  params:
+    - name: IMAGE
+      type: string
+    - name: REPO_URL
+      type: string
+    - name: COMMIT_SHA
+      type: string
+    - name: DT_API_KEY
+      type: string
+    - name: DT_URL
+      type: string
+
+  workspaces:
+    - name: shared-workspace
+
+  steps:
+    - name: git-clone
+      image: alpine/git
+      script: |
+        #!/bin/sh
+        set -e
+        git clone "$(params.REPO_URL)" /workspace/source
+        cd /workspace/source
+        git checkout "$(params.COMMIT_SHA)"
+
+    - name: build-image
+      image: gcr.io/kaniko-project/executor:debug
+      env:
+        - name: DOCKER_CONFIG
+          value: /tekton/home/.docker
+      script: |
+        #!/bin/sh
+        set -e
+        echo "Building image..."
+        /kaniko/executor \
+          --context=/workspace/source \
+          --dockerfile=/workspace/source/Dockerfile \
+          --destination="$(params.IMAGE)" \
+          --insecure \
+          --skip-tls-verify
+
+    - name: trivy-sbom
+      image: ghcr.io/aquasecurity/trivy:0.49.1
+      script: |
+        #!/bin/sh
+        set -e
+        echo "Generating CycloneDX SBOM..."
+        trivy image \
+          --format cyclonedx \
+          --output /workspace/source/sbom.json \
+          --insecure \
+          "$(params.IMAGE)"
+        echo "SBOM generated."
+
+    - name: inspect-sbom
+      image: alpine
+      script: |
+        #!/bin/sh
+        set -e
+        echo "SBOM preview:"
+        head -n 50 /workspace/source/sbom.json
+
+    - name: upload-sbom
+      image: curlimages/curl
+      script: |
+        #!/bin/sh
+        set -e
+
+        PROJECT_NAME="$(basename $(params.REPO_URL) .git)"
+        PROJECT_VERSION="$(params.COMMIT_SHA)"
+
+        echo "Encoding SBOM..."
+        BASE64_SBOM=$(base64 -w 0 /workspace/source/sbom.json)
+
+        PAYLOAD=/tekton/home/bom.json
+
+        echo "Writing JSON payload to $PAYLOAD"
+        printf '{\n' > "$PAYLOAD"
+        printf '  "projectName": "%s",\n' "$PROJECT_NAME" >> "$PAYLOAD"
+        printf '  "projectVersion": "%s",\n' "$PROJECT_VERSION" >> "$PAYLOAD"
+        printf '  "autoCreate": true,\n' >> "$PAYLOAD"
+        printf '  "bom": "%s"\n' "$BASE64_SBOM" >> "$PAYLOAD"
+        printf '}\n' >> "$PAYLOAD"
+
+        echo "Uploading SBOM to Dependency-Track..."
+        curl -X PUT \
+          -H "X-Api-Key: $(params.DT_API_KEY)" \
+          -H "Content-Type: application/json" \
+          --data-binary @"$PAYLOAD" \
+          "$(params.DT_URL)/api/v1/bom"
+
+        echo "SBOM upload complete."

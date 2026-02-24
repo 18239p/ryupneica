@@ -1,0 +1,12 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: juice-shop-listener
+spec:
+  serviceAccountName: pipeline
+  triggers:
+    - name: trigger
+      bindings:
+        - ref: juice-shop-binding
+      template:
+        ref: juice-shop-template

@@ -1,0 +1,38 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: manual-build-run-
+spec:
+  taskRunTemplate:
+    podTemplate:
+      hostAliases:
+        - ip: "192.168.122.248"
+          hostnames:
+            - "registry.local"
+            - "host.k3s.internal"
+
+  pipelineRef:
+    name: build-pipeline
+
+  params:
+    - name: IMAGE
+      value: registry.local:30932/test-image:latest
+    - name: REPO_URL
+      value: http://host.k3s.internal:3000/toor/webapp.git
+    - name: COMMIT_SHA
+      value: master
+    - name: DT_API_KEY
+      value: <replace_me_with_DT_key>
+    - name: DT_URL
+      value: http://host.k3s.internal:8080
+
+  workspaces:
+    - name: shared-workspace
+      volumeClaimTemplate:
+        metadata:
+          name: shared-workspace-pvc
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 1Gi

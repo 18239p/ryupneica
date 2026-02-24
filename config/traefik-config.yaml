@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik
+  namespace: kube-system
+data:
+  traefik.yml: |
+    entryPoints:
+      websecure:
+        address: ":443"
+        forwardedHeaders:
+          insecure: true
